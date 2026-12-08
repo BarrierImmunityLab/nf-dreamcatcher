@@ -41,8 +41,9 @@ process HISAT2_MAP {
 
     export TMPDIR="\$PWD/tmp"
     mkdir -p "\$TMPDIR"
-    
-    hisat2 -t -p${task.cpus} ${align_args} ${reads} -x ${index_name} 2> ${log_name} \\
+
+    # The hisat2 wrapper hardcodes /tmp for its named pipes and ignores \$TMPDIR
+    hisat2 -t -p${task.cpus} ${align_args} ${reads} -x ${index_name} --temp-directory "\$TMPDIR" 2> ${log_name} \\
         | samtools sort -@${task.cpus} ${sort_mem} --verbosity 0 -O BAM - > ${bam_name} \\
         || { rc=\$?; cat ${log_name} >&2; exit \$rc; }
     """
