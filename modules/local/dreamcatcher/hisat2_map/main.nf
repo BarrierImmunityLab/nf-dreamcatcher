@@ -34,15 +34,12 @@ process HISAT2_MAP {
     record(process: task.process, tool: 'samtools', version: eval(samtoolsVersion())) >> 'versions'
 
     script:
-    def reads = reads_r2 ? "-1 ${reads_r1} -2 ${reads_r2}" : "-U ${reads_r1}"
+    def reads = reads_r2 ? "-1 <(gzip -dc ${reads_r1}) -2 <(gzip -dc ${reads_r2})" : "-U <(gzip -dc ${reads_r1})"
     def sort_mem = task.ext.sort_mem ? "-m ${task.ext.sort_mem}" : ''
     """
     set -o pipefail
 
-    export TMPDIR="\$PWD/tmp"
-    mkdir -p "\$TMPDIR"
-    
-    hisat2 -t -p${task.cpus} ${align_args} ${reads} -x ${index_name} --temp-directory "\$TMPDIR" 2> ${log_name} \\
+    hisat2 -t -p${task.cpus} ${align_args} ${reads} -x ${index_name} 2> ${log_name} \\
         | samtools sort -@${task.cpus} ${sort_mem} --verbosity 0 -O BAM - > ${bam_name} \\
         || { rc=\$?; cat ${log_name} >&2; exit \$rc; }
     """
