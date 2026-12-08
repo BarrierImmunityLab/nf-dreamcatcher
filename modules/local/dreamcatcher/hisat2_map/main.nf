@@ -35,10 +35,18 @@ process HISAT2_MAP {
 
     script:
     def reads = reads_r2 ? "-1 ${reads_r1} -2 ${reads_r2}" : "-U ${reads_r1}"
+    def sort_mem = task.ext.sort_mem ? "-m ${task.ext.sort_mem}" : ''
     """
     set -o pipefail
+    # The hisat2 wrapper creates named pipes in \$TMPDIR named after its PID. Inside a
+    # Singularity PID namespace that PID is identical across tasks, so concurrent tasks
+    # sharing the node's /tmp collide ("mkfifo(/tmp/41.unp) failed"). Use a task-local dir.
+    export TMPDIR="\$PWD/tmp"
+    mkdir -p "\$TMPDIR"
+    # On failure, surface the hisat2 log in .command.err (otherwise only samtools' "failed to read header" shows)
     hisat2 -t -p${task.cpus} ${align_args} ${reads} -x ${index_name} 2> ${log_name} \\
-        | samtools sort -@${task.cpus} --verbosity 0 -O BAM - > ${bam_name}
+        | samtools sort -@${task.cpus} ${sort_mem} --verbosity 0 -O BAM - > ${bam_name} \\
+        || { rc=\$?; cat ${log_name} >&2; exit \$rc; }
     """
 
     stub:
