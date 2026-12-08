@@ -34,11 +34,19 @@ process HISAT2_MAP {
     record(process: task.process, tool: 'samtools', version: eval(samtoolsVersion())) >> 'versions'
 
     script:
-    def reads = reads_r2 ? "-1 ${reads_r1} -2 ${reads_r2}" : "-U ${reads_r1}"
+    def reads = reads_r2 ? "-1 reads_1.fastq -2 reads_2.fastq" : "-U reads_1.fastq"
+    def sort_mem = task.ext.sort_mem ? "-m ${task.ext.sort_mem}" : ''
     """
     set -o pipefail
+
+    gzip -dcf ${reads_r1} > reads_1.fastq
+    ${reads_r2 ? "gzip -dcf ${reads_r2} > reads_2.fastq" : ''}
+
     hisat2 -t -p${task.cpus} ${align_args} ${reads} -x ${index_name} 2> ${log_name} \\
-        | samtools sort -@${task.cpus} --verbosity 0 -O BAM - > ${bam_name}
+        | samtools sort -@${task.cpus} ${sort_mem} --verbosity 0 -O BAM - > ${bam_name} \\
+        || { rc=\$?; cat ${log_name} >&2; exit \$rc; }
+
+    rm -f reads_1.fastq reads_2.fastq
     """
 
     stub:
