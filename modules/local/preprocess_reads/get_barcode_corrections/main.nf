@@ -11,18 +11,20 @@ process GET_BARCODE_CORRECTIONS {
     record(
         sample_id: String,
         unmapped_reads_with_logs: Iterable<Path>,
-        uncorrected_fastq: Path
+        uncorrected_fastq: Path,
+        whitelists: Iterable<Path>
     )
 
     stage:
     stageAs unmapped_reads_with_logs, 'reads/*'
+    stageAs whitelists, 'whitelists/*'
 
     output:
     record(
         sample_id: sample_id,
         barcodes_vs_whitelist_tsv: file('barcodes_vs_whitelist.tsv'),
         barcodes_to_correct_fa: file('barcodes_to_correct.fa'),
-        whitelist_fa: file('whitelist.fa'),
+        whitelist_fa: file('cb_whitelist.fa'),
         barcode_bowtie2_log: file('barcode_bowtie2.log'),
         get_barcode_corrections_log: file('get_barcode_corrections.log'),
     )
@@ -33,11 +35,11 @@ process GET_BARCODE_CORRECTIONS {
 
     script:
     """
-    get_barcode_corrections.sh reads ${task.cpus} > get_barcode_corrections.log
+    get_barcode_corrections.sh reads ${task.cpus} ${whitelists.collect { f -> "whitelists/${f.name}" }.join(',')} > get_barcode_corrections.log
     """
 
     stub:
     """
-    touch barcodes_vs_whitelist.tsv barcodes_to_correct.fa whitelist.fa barcode_bowtie2.log get_barcode_corrections.log
+    touch barcodes_vs_whitelist.tsv barcodes_to_correct.fa cb_whitelist.fa barcode_bowtie2.log get_barcode_corrections.log
     """
 }

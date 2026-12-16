@@ -1,15 +1,15 @@
 nextflow.enable.types = true
 
-include { toDreamcatcherInput } from './lib/types.nf'
-include { DREAMCATCHER } from './subworkflows/local/dreamcatcher'
+include { toDreamcatcherSample } from './lib/types.nf'
+include { DREAMCATCHER_WITH_SETTINGS } from './subworkflows/local/dreamcatcher'
 
 workflow {
 
     main:
     ch_samples = channel.fromPath(params.input)
         .flatMap { csv -> csv.splitCsv(header: true) }
-        .map { row -> toDreamcatcherInput(row) }
-    ch_results = DREAMCATCHER(ch_samples, params.dreamcatcher_refdata_root)
+        .map { row -> toDreamcatcherSample(row) }
+    ch_results = DREAMCATCHER_WITH_SETTINGS(ch_samples, params.dreamcatcher_refdata_root)
 
     // Tool versions
     ch_versions = channel.topic('versions')

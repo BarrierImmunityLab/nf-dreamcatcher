@@ -1,1 +1,1 @@
-sample_id,instrument,reads_dir
+sample_id,instrument,reads_dir,mode,cb_start,cb_len,umi_start,umi_len,whitelist

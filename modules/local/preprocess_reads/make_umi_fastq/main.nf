@@ -10,7 +10,11 @@ process MAKE_UMI_FASTQ {
     input:
     record(
         sample_id: String,
-        unmapped_reads_with_logs: Iterable<Path>
+        unmapped_reads_with_logs: Iterable<Path>,
+        cb_start: Integer?,
+        cb_len: Integer?,
+        umi_start: Integer?,
+        umi_len: Integer?
     )
 
     stage:
@@ -31,6 +35,7 @@ process MAKE_UMI_FASTQ {
     script:
     """
     export CPUS=${task.cpus}
+    export CB_START=${cb_start ?: ''} CB_LEN=${cb_len ?: ''} UMI_START=${umi_start ?: ''} UMI_LEN=${umi_len ?: ''}
     echo -e "\\tpreprocess_unmapped_reads.sh: preparing unmapped reads in single cell mode, STARsolo raw unmapped reads are used." > make_umi_fastq.log
     make_umi_fastq.pl reads Unmapped_filt_uncorr.R1.fastq >> make_umi_fastq.log
     """

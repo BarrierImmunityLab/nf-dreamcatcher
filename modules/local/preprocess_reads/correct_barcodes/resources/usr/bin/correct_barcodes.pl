@@ -34,8 +34,8 @@ while (<TSV>) {
 	} 
 }
 
-while (<FASTQ>) { 
-	if (m/^@.*_([A-Z]+)_([A-Z]+)/) { 
+while (<FASTQ>) {
+	if (m/^@.*_([A-Z-]+)_([A-Z]+)/) {
 		my $bc = $1;
 		if (defined $BC->{$bc} && $BC->{$bc} eq "exact") { 
 			$FQ->{$bc} += 1; 
@@ -48,7 +48,7 @@ open FASTQ,"<",$fastq or die "$!";
 my ($exact,$corrected,$unmatched) = (0) x 3; 
 
 while (<FASTQ>) {
-	if (m/^@.*_([A-Z]+)_([A-Z]+)/) {
+	if (m/^@.*_([A-Z-]+)_([A-Z]+)/) {
 		my $bc = $1; 
 		if (defined $BC->{$bc} && $BC->{$bc} eq "exact") { 
 			print OUT; 

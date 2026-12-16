@@ -1,6 +1,6 @@
 nextflow.enable.types = true
 
-include { DreamcatcherInput ; DreamcatcherResult } from '../../lib/types.nf'
+include { DreamcatcherInput ; DreamcatcherSample ; DreamcatcherResult ; withDefaultSettings } from '../../lib/types.nf'
 include { PREPROCESS_READS } from './preprocess_reads'
 include { KRAKENUNIQ } from '../../modules/local/dreamcatcher/krakenuniq'
 include { KUNIQ_TO_GCF } from '../../modules/local/dreamcatcher/kuniq_to_gcf'
@@ -39,6 +39,18 @@ workflow DREAMCATCHER {
     refdata_root: String
 
     main:
+    ch_results = DREAMCATCHER_WITH_SETTINGS(samples.map { r -> withDefaultSettings(r) }, refdata_root)
+
+    emit:
+    results: Channel<DreamcatcherResult> = ch_results
+}
+
+workflow DREAMCATCHER_WITH_SETTINGS {
+    take:
+    samples: Channel<DreamcatcherSample>
+    refdata_root: String
+
+    main:
     ncbi_dir = file("${refdata_root}/NCBI_datasets/bacteria_ref/ncbi_dataset/data")
     kuniq_db = file("${refdata_root}/KrakenUniq_select")
     seq2taxid = file("${refdata_root}/KrakenUniq_select/seqid2taxid.map.refseq")
@@ -47,11 +59,11 @@ workflow DREAMCATCHER {
     human_index_files = files("${refdata_root}/decoy_reference/T2T_mito_phix.*.ht2*")
 
     // STEP 1: Extract and preprocess the unmapped reads for further analysis..
-    // 6 distinct cases: bulk/single-cell mode, paired-end/single-end reads. Only 10x is processed in single cell mode, and 10x reads are always coerced to UMI-Tools formatted single-end reads
+    // 6 distinct cases: bulk/single-cell mode, paired-end/single-end reads. Single cell samples (any STARsolo barcode+UMI platform) are always coerced to UMI-Tools formatted single-end reads
     // Bulk reads are homopolymer-filtered and discarded if too short (<40 bp). Single end reads are homopolymer-filtered and barcodes are corrected vs the whitelist in case of STARsolo unmapped reads
     ch_reads = PREPROCESS_READS(samples).map { r -> record(sample_id: r.sample_id, reads_r1: r.reads_r1, reads_r2: r.reads_r2, paired: r.reads_r2 != null, preprocess_log: r.preprocess_log) }
     ch_paired = ch_reads.map { r -> record(sample_id: r.sample_id, paired: r.paired) }
-    ch_10x = samples.filter { r -> r.instrument == '10x' }.map { r -> record(sample_id: r.sample_id) }
+    ch_single_cell = samples.filter { r -> r.single_cell }.map { r -> record(sample_id: r.sample_id) }
 
     // STEP 2: Running KrakenUniq ..
     ch_kuniq = KRAKENUNIQ(ch_reads, kuniq_db)
@@ -185,8 +197,8 @@ workflow DREAMCATCHER {
 
     // STEP 23: Running final quantification using UMI-tools .. (single-cell mode only)
     // One BAM has actual bacterial genes, another has RefSeq strain ID for "gene" (XT)
-    UMI_TOOLS_COUNT_GENE(ch_top_gene_counts.join(ch_10x, by: 'sample_id'), 'gene')
-    ch_umi_strain = UMI_TOOLS_COUNT_STRAIN(ch_top_strain_counts.join(ch_10x, by: 'sample_id'), 'strain')
+    UMI_TOOLS_COUNT_GENE(ch_top_gene_counts.join(ch_single_cell, by: 'sample_id'), 'gene')
+    ch_umi_strain = UMI_TOOLS_COUNT_STRAIN(ch_top_strain_counts.join(ch_single_cell, by: 'sample_id'), 'strain')
     // STEP 24: Generate barcode-to-species table from per-gene UMI-tools .. (single-cell mode only)
     ch_barcode_to_species = BARCODE_TO_SPECIES(
         ch_umi_strain.map { r -> record(sample_id: r.sample_id, strain_umi_counts_tsv_gz: r.umi_counts_tsv_gz) },
@@ -225,8 +237,8 @@ workflow DREAMCATCHER {
         .join(ch_clusters.map { r -> record(sample_id: r.sample_id, filtered_cluster_tsv: r.filtered_cluster_tsv, top_cluster_tsv: r.top_cluster_tsv) }, by: 'sample_id', remainder: true)
         .join(ch_top_tables.map { r -> record(sample_id: r.sample_id, top_summary_tsv: r.summary_tsv, top_annotated_fcounts_tsv: r.annotated_fcounts_tsv) }, by: 'sample_id', remainder: true)
         .join(ch_barcode_to_species, by: 'sample_id', remainder: true)
-        .join(samples.map { r -> record(sample_id: r.sample_id, instrument: r.instrument) }, by: 'sample_id')
-        .filter { r -> r.instrument != '10x' || r.top_summary_tsv == null || r.barcode_to_species_tsv != null }
+        .join(samples.map { r -> record(sample_id: r.sample_id, single_cell: r.single_cell) }, by: 'sample_id')
+        .filter { r -> !r.single_cell || r.top_summary_tsv == null || r.barcode_to_species_tsv != null }
 
     emit:
     results: Channel<DreamcatcherResult> = ch_results
