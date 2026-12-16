@@ -33,9 +33,13 @@ process MAKE_UMI_FASTQ {
     record(process: task.process, tool: 'pbzip2', version: eval(toolVersion("pbzip2 --version 2>&1 | grep -Eo 'v[0-9.]+' | head -n1 | sed 's/v//'"))) >> 'versions'
 
     script:
+    def geometry = [CB_START: cb_start, CB_LEN: cb_len, UMI_START: umi_start, UMI_LEN: umi_len]
+        .findAll { _name, value -> value != null }
+        .collect { name, value -> "${name}=${value}" }
+        .join(' ')
     """
     export CPUS=${task.cpus}
-    export CB_START=${cb_start ?: ''} CB_LEN=${cb_len ?: ''} UMI_START=${umi_start ?: ''} UMI_LEN=${umi_len ?: ''}
+    ${geometry ? "export ${geometry}" : ''}
     echo -e "\\tpreprocess_unmapped_reads.sh: preparing unmapped reads in single cell mode, STARsolo raw unmapped reads are used." > make_umi_fastq.log
     make_umi_fastq.pl reads Unmapped_filt_uncorr.R1.fastq >> make_umi_fastq.log
     """
