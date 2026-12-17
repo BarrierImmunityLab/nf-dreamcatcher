@@ -121,7 +121,16 @@ if (-s $dir."/Log.final.out") {
 	close READ1;
 	close READ2;
 	print STDOUT "make_umi_fastq.pl: making UMI-tools formatted reads: outputted $passed reads, discarded $discarded reads as low-complexity sequences and $truncated reads with a barcode read shorter than ".($bclen + $umilen)." bp..\n";
-} else { 
+
+	## too many short barcode reads means the barcode layout is unreliable for this sample, so stop it here
+	my $total = $passed + $discarded + $truncated;
+	my $max_short_fraction = 0.05;
+	if ($total > 0 && $truncated / $total >= $max_short_fraction) {
+		printf STDERR "make_umi_fastq.pl: ERROR - %d of %d reads (%.1f%%) have a barcode read shorter than %d bp, the %d bp barcode + %d bp UMI layout chosen from the most common barcode read length (%d bp); the limit is %.0f%%. Exiting ..\n",
+			$truncated, $total, 100 * $truncated / $total, $bclen + $umilen, $bclen, $umilen, $bc_read_len, 100 * $max_short_fraction;
+		exit 1;
+	}
+} else {
 	print STDERR "make_umi_fastq.pl: ERROR - $dir/Log.final.out is missing; only STARsolo output directories are supported! Exiting .. \n"; 
 	exit 1; 
 } 
