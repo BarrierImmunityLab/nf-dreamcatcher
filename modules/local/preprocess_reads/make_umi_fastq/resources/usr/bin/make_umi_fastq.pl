@@ -57,21 +57,37 @@ if (-s $dir."/Log.final.out") {
     my $total_unmapped = `grep "Number of reads unmapped" $star_log | awk -F "|" '{print \$2}' | awk '{sum+=\$1} END {print sum}' | tr -d '\n'`; 
     print STDOUT "make_umi_fastq.pl: using STARsolo input: $total_reads total reads, $total_unmapped reads not mapped to host genome..\n"; 
 
-    ## this occasionally stupid concoction reads 2 fastq files synchronously.
-	if ($R1 =~ m/gz$/ && $R2 =~ m/gz$/) { 
-		open READ1,"pigz -p$cpus -cd $R1 |" or die "$!"; 
-		open READ2,"pigz -p$cpus -cd $R2 |" or die "$!"; 
-	} elsif ($R1 =~ m/bz2$/ && $R2 =~ m/bz2$/) { 
-		open READ1,"pbzip2 -p$cpus -cd $R1 |" or die "$!"; 
-		open READ2,"pbzip2 -p$cpus -cd $R2 |" or die "$!";
-	} else { 
-		open READ1,"cat $R1 |" or die "$!"; 
-		open READ2,"cat $R2 |" or die "$!";
+	## barcode/UMI geometry is fixed per sample, taken from the most common barcode read length,
+	## so that every read gets a UMI of the same length (UMI-tools requires this)
+	my %len_counts;
+	my $sampled = 0;
+	open SAMPLE,decompress_cmd($R1)." |" or die "$!";
+	while (<SAMPLE>) {
+		$sampled++;
+		if ($sampled % 4 == 2) {
+			chomp;
+			$len_counts{length $_}++;
+		}
+		last if ($sampled >= 400000);
+	}
+	close SAMPLE;
+	my ($bc_read_len) = sort { $len_counts{$b} <=> $len_counts{$a} || $b <=> $a } keys %len_counts;
+	$bc_read_len //= 0;
+	my $bclen = ($bc_read_len > 24) ? 16 : 14;
+	my $umilen = ($bc_read_len > 28) ? 10 : $bc_read_len - $bclen;         ## it's 10 for 5' PE, 10 for 3' v1(24-14) or v2(26-16), and 12 for 3'v3 (28-16)
+	if ($bc_read_len > 0) {
+		print STDOUT "make_umi_fastq.pl: barcode read length is $bc_read_len; using barcode length $bclen and UMI length $umilen..\n";
+		print STDERR "make_umi_fastq.pl: WARNING - UMI length is not equal to 10 or 12!\n" if ($umilen != 10 && $umilen != 12);
 	}
 
-	my $nr = 1; 
+    ## this occasionally stupid concoction reads 2 fastq files synchronously.
+	open READ1,decompress_cmd($R1)." |" or die "$!";
+	open READ2,decompress_cmd($R2)." |" or die "$!";
+
+	my $nr = 1;
 	my ($rname,$bc,$umi,$seq,$qual) = ('') x 5;
-	my ($passed,$discarded) = (0) x 2; 
+	my ($passed,$discarded,$truncated) = (0) x 3;
+	my $too_short = 0;
 	
 	while (<READ1>) {
 		my $r1 = $_; 
@@ -85,16 +101,15 @@ if (-s $dir."/Log.final.out") {
             my $rname2 = (split /\s/,$r2)[0];
 		    print STDERR "make_umi_fastq.pl: WARNING - read names do not match: $rname =/= $rname2!\n" if ($rname ne $rname2);
 		} elsif ($nr % 4 == 2) { 
-		    my $len = length $r1; 
-		    my $bclen = ($len > 24) ? 16 : 14; 
-		    my $umilen = ($len > 28) ? 10 : $len - $bclen;         ## it's 10 for 5' PE, 10 for 3' v1(24-14) or v2(26-16), and 12 for 3'v3 (28-16)
-		    print STDERR "make_umi_fastq.pl: WARNING - UMI length is not equal to 10 or 12!\n" if ($umilen != 10 && $umilen != 12); 
-		    $bc = substr $r1,0,$bclen; 
+		    $too_short = (length $r1 < $bclen + $umilen) ? 1 : 0;
+		    $bc = substr $r1,0,$bclen;
 		    $umi = substr $r1,$bclen,$umilen;
 		    $seq = $r2;
-		} elsif ($nr % 4 == 0) { 
+		} elsif ($nr % 4 == 0) {
 		    $qual = $r2;
-		    if (! low_complexity($seq)) { 
+		    if ($too_short) {
+		        $truncated++;
+		    } elsif (! low_complexity($seq)) {
 		        printf OUT "%s_%s_%s\n%s\n+\n%s\n",$rname,$bc,$umi,$seq,$qual;
 		        $passed++; 
 		    } else {
@@ -105,13 +120,20 @@ if (-s $dir."/Log.final.out") {
 	}
 	close READ1;
 	close READ2;
-	print STDOUT "make_umi_fastq.pl: making UMI-tools formatted reads: outputted $passed reads, discarded $discarded reads as low-complexity sequences..\n"; 
+	print STDOUT "make_umi_fastq.pl: making UMI-tools formatted reads: outputted $passed reads, discarded $discarded reads as low-complexity sequences and $truncated reads with a barcode read shorter than ".($bclen + $umilen)." bp..\n";
 } else { 
 	print STDERR "make_umi_fastq.pl: ERROR - $dir/Log.final.out is missing; only STARsolo output directories are supported! Exiting .. \n"; 
 	exit 1; 
 } 
 
-close OUT; 
+close OUT;
+
+sub decompress_cmd {
+    my $file = shift @_;
+    return "pigz -p$cpus -cd $file" if ($file =~ m/gz$/);
+    return "pbzip2 -p$cpus -cd $file" if ($file =~ m/bz2$/);
+    return "cat $file";
+}
 
 sub low_complexity {
     my $low_comp = 0; 
